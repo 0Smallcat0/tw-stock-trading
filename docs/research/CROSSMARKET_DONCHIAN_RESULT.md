@@ -6,7 +6,40 @@ context) · Pre-registration:
 Window: 2004-04-15 → 2025-07-02 (5,217 sessions, ~21 years), 0050
 adjusted series, TW cost model unchanged, holdout untouched.
 
-## Verdict
+## Correction, 2026-12-23: trial 22 is void, trial 25 replaces it
+
+An outside review found that trial 22 did not measure the rule. The run used
+the live runtime's 40% drawdown pause. That pause waits for an operator, a
+backtest has none, and an account in cash never regains its peak, so the
+account stood in cash from **2011-08-03** to the end: 1,875 orders were
+refused by the pause. Buy-and-hold's Sharpe was also annualized with 365 days
+on trading-day data.
+
+Trial 25 is the same configuration without the pause (code `85d455e`), and
+trial 38 repeats the context arm on the same price files. Sharpe is annualized
+with trading days throughout.
+
+| | Sharpe | Max drawdown | 100,000 TWD becomes |
+|---|---:|---:|---:|
+| **Primary — crypto trial 118 config (trial 25)** | **0.0783** | 41.89% | **106,603** |
+| Buy-and-hold 0050 | 0.5877 | 55.75% | 787,034 |
+| Context — crypto trial 88 config (trial 38) | 0.4413 | 30.85% | 221,751 |
+
+1. **Sharpe strictly higher: FAIL** — 0.0783 against 0.5877.
+2. MDD strictly lower: PASS — 41.89% against 55.75%.
+
+**The verdict stays DID NOT TRANSFER.** What changes: the rule did not lose
+34%, it made 6.6% in total over twenty-one years; and swapping the exit costs
+0.36 Sharpe in Taiwan, not 0.73. The context arm's drawdown never reached 40%,
+so the pause never touched it; its small difference from trial 23 is there
+with the pause on as well.
+
+`python -m scripts.run_crossmarket_donchian --with-drawdown-pause` reproduces
+trial 22. Everything below is the original text of 2026-07-26. Its numbers for
+the primary arm, the section "It is not a broken port" and the −0.73 are
+superseded by this section.
+
+## Verdict (original, superseded)
 
 | | Sharpe | Max drawdown | 100,000 TWD becomes |
 |---|---:|---:|---:|
