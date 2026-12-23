@@ -88,6 +88,12 @@ def market_calendar(raw_map: dict[str, RawSeries]) -> list[date]:
     return sorted(days)
 
 
+def sealed_calendar(raw_map: dict[str, RawSeries]) -> list[date]:
+    """The calendar the run may see: the last basket is marked to its final day."""
+
+    return [day for day in market_calendar(raw_map) if day < HOLDOUT]
+
+
 # ------------------------------------------------------ dividend / adjustment
 
 
@@ -276,8 +282,8 @@ def main() -> None:
 
     print("loading universe ...", flush=True)
     raw_map = load_universe(limit=args.limit)
-    calendar = market_calendar(raw_map)
-    end = max(d for d in calendar if d < HOLDOUT)
+    calendar = sealed_calendar(raw_map)
+    end = calendar[-1]
     print(
         f"universe: {len(raw_map)} stocks | calendar {calendar[0]}..{calendar[-1]} | adj end {end}"
     )
@@ -420,7 +426,11 @@ def register_trials(
                 "dsr": f"{dsr:.6f}",
                 "primary": str(c.is_primary),
             },
-            operator_note="TW4 low-vol factor grid; holdout 2025-07-03 sealed",
+            operator_note=(
+                "TW4 low-vol factor grid, re-run of trials 10-21 after two fixes: the last "
+                "basket stops before the holdout, and no session is lost at a rebalance; "
+                "holdout 2025-07-03 sealed"
+            ),
         )
 
 

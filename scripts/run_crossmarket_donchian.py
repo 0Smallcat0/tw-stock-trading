@@ -4,6 +4,11 @@ Replays the crypto program's trial-118 configuration on 0050, unchanged.
 One configuration, no grid, no tuning: the pre-registration forbids
 adjusting anything here on Taiwan data.
 
+Trial 22 ran with the live runtime's 40% drawdown pause. That pause waits for an
+operator to resume, a backtest has none, and a flat account never regains its
+peak: the run stood in cash from 2011-08-03 to the end. The pause is therefore
+off here; `--with-drawdown-pause` reproduces trial 22.
+
 Also computes buy-and-hold 0050 over the identical decision window, since
 the pre-declared criteria are relative to it.
 """
@@ -17,11 +22,13 @@ import statistics
 import subprocess
 from datetime import UTC, datetime
 from decimal import Decimal
+from itertools import pairwise
 from pathlib import Path
 
 from src.backtest import BacktestParameters, config_hash_for, run_registered_backtest
 from src.config import config_snapshot, load_config
 from src.data import adjusted_candle_file_name, read_candles_jsonl
+from src.risk.gate import DRAWDOWN_PAUSE
 
 SYMBOL = "0050"
 # Copied verbatim from crypto trial 118. Not tunable here.
@@ -29,7 +36,6 @@ DC_WINDOWS = (10, 20, 55, 110)
 DC_EXIT = "atr_channel"
 DC_ATR_WINDOW = 14
 DC_ATR_MULTIPLE = Decimal("2")
-_DAYS_PER_YEAR = 365
 
 
 def _code_version() -> str:
@@ -45,14 +51,16 @@ def _code_version() -> str:
         return "unknown"
 
 
-def _buy_and_hold(closes: list[Decimal]) -> dict[str, str]:
+def _buy_and_hold(closes: list[Decimal], years: float) -> dict[str, str]:
     returns = [
         float(closes[index + 1] / closes[index]) - 1.0
         for index in range(len(closes) - 1)
         if closes[index] > 0
     ]
     stdev = statistics.stdev(returns) if len(returns) > 1 else 0.0
-    sharpe = statistics.fmean(returns) / stdev * math.sqrt(_DAYS_PER_YEAR) if stdev > 0 else 0.0
+    sharpe = (
+        statistics.fmean(returns) / stdev * math.sqrt(len(closes) / years) if stdev > 0 else 0.0
+    )
     equity = peak = 1.0
     worst = 0.0
     for value in returns:
@@ -81,6 +89,11 @@ def parse_args() -> argparse.Namespace:
             "its result may never be substituted for the verdict."
         ),
     )
+    parser.add_argument(
+        "--with-drawdown-pause",
+        action="store_true",
+        help="keep the live 40%% drawdown pause, which locks the account: reproduces trial 22",
+    )
     return parser.parse_args()
 
 
@@ -103,7 +116,9 @@ def main() -> None:
         slippage_bps=config.execution.slippage_bps,
         quantity_step=config.execution.quantity_step,
         min_notional_twd=config.risk.min_notional_twd,
-        max_drawdown_fraction=config.risk.max_drawdown_fraction,
+        max_drawdown_fraction=(
+            config.risk.max_drawdown_fraction if args.with_drawdown_pause else Decimal("1")
+        ),
         daily_loss_pause_fraction=config.risk.daily_loss_pause_fraction,
         disaster_single_day_drop_fraction=config.risk.disaster_single_day_drop_fraction,
         disaster_multi_session_count=config.risk.disaster_multi_session_count,
@@ -132,10 +147,14 @@ def main() -> None:
             f"{'+'.join(str(w) for w in DC_WINDOWS)} exit={args.exit} "
             f"atr={DC_ATR_WINDOW}/{DC_ATR_MULTIPLE} on {SYMBOL} adjusted "
             "(CROSSMARKET_DONCHIAN_PREREGISTRATION.md) [series=adjusted]"
+            + ("" if args.with_drawdown_pause else " [no drawdown pause]")
         ),
     )
 
     metrics = result.report.metrics
+    # Sessions per year come from the data, as in the engine: annualizing about 246
+    # Taiwan sessions with 365 overstates the benchmark Sharpe by a fifth.
+    years = (result.report.data_end - result.report.data_start).days / 365.25
     window_closes = [
         candle.close_price
         for candle in candles
@@ -155,7 +174,21 @@ def main() -> None:
                     "final_equity": str(metrics.final_equity),
                     "trade_count": str(metrics.trade_count),
                 },
-                "buy_and_hold_0050": _buy_and_hold(window_closes),
+                "pauses": {
+                    "drawdown_pause_rejections": sum(
+                        DRAWDOWN_PAUSE in codes for _, _, codes in result.report.risk_rejections
+                    ),
+                    "risk_rejections": len(result.report.risk_rejections),
+                    "last_equity_change": max(
+                        (
+                            after.close_time.date().isoformat()
+                            for before, after in pairwise(result.report.equity_curve)
+                            if before.equity != after.equity
+                        ),
+                        default="",
+                    ),
+                },
+                "buy_and_hold_0050": _buy_and_hold(window_closes, years),
             },
             indent=2,
             sort_keys=True,

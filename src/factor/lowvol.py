@@ -290,8 +290,10 @@ def simulate(
         if k + 1 < len(plans):
             stop_i = index[plans[k + 1].entry_date]
         else:
-            stop_i = len(ordered)
-        period = ordered[entry_i:stop_i]
+            stop_i = len(ordered) - 1
+        # Through the next entry day itself: the old basket is still held on the way
+        # into the close at which it is exchanged for the new one.
+        period = ordered[entry_i : stop_i + 1]
 
         for offset, day in enumerate(period):
             if offset > 0:
@@ -308,7 +310,8 @@ def simulate(
                 positions = grown
                 cash *= cash_daily
             equity = sum(positions.values()) + cash
-            curve.append((day, equity))
+            if day != ordered[stop_i] or k + 1 == len(plans):
+                curve.append((day, equity))
         equity_sum += equity
         carried = positions
 

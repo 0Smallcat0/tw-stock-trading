@@ -128,6 +128,30 @@ def test_sell_tax_charged_only_on_the_sold_leg_at_rebalance() -> None:
     assert result.total_cost == pytest.approx(3000.0, rel=1e-3)
 
 
+def test_no_session_is_lost_when_the_basket_changes() -> None:
+    # +1% every session, the same name held through three rebalances. Before the fix
+    # the old basket stopped the day before each entry and the new one began flat on
+    # it, so one session's return per rebalance was never earned.
+    d = [date(2020, 1, day) for day in range(1, 13)]
+    closes = {day: 100.0 * 1.01**i for i, day in enumerate(d)}
+    plans = [RebalancePlan(day, day, {"X": 1.0}) for day in (d[0], d[4], d[8])]
+    result = simulate(plans, {"X": closes}, d, _zero_cost())
+    assert [day for day, _ in result.equity_curve] == d  # each session once
+    assert result.equity_curve[-1][1] == pytest.approx(1_000_000.0 * 1.01**11)
+
+
+def test_the_outgoing_basket_earns_the_move_into_the_exchange() -> None:
+    d = [date(2020, 1, day) for day in (1, 2, 3, 6)]
+    plans = [RebalancePlan(d[0], d[0], {"X": 1.0}), RebalancePlan(d[2], d[2], {"Y": 1.0})]
+    lookup = {
+        "X": {d[0]: 100.0, d[1]: 100.0, d[2]: 110.0, d[3]: 999.0},
+        "Y": {d[0]: 50.0, d[1]: 50.0, d[2]: 90.0, d[3]: 90.0},
+    }
+    result = simulate(plans, lookup, d, _zero_cost())
+    # X's +10% into the exchange is earned; Y's jump that same day is not.
+    assert result.equity_curve[-1][1] == pytest.approx(1_100_000.0)
+
+
 def _business_days(year: int, month0: int, count: int) -> list[date]:
     out: list[date] = []
     day = date(year, month0, 1)

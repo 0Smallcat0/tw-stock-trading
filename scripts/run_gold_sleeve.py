@@ -54,8 +54,6 @@ DISASTER_SINGLE_DAY_DROP = Decimal("0.20")
 DISASTER_MULTI_SESSION_COUNT = 3
 DISASTER_MULTI_SESSION_DROP = Decimal("0.30")
 
-_DAYS_PER_YEAR = 365
-
 
 def _code_version() -> str:
     try:
@@ -70,14 +68,16 @@ def _code_version() -> str:
         return "unknown"
 
 
-def _buy_and_hold(closes: list[Decimal]) -> dict[str, str]:
+def _buy_and_hold(closes: list[Decimal], years: float) -> dict[str, str]:
     returns = [
         float(closes[index + 1] / closes[index]) - 1.0
         for index in range(len(closes) - 1)
         if closes[index] > 0
     ]
     stdev = statistics.stdev(returns) if len(returns) > 1 else 0.0
-    sharpe = statistics.fmean(returns) / stdev * math.sqrt(_DAYS_PER_YEAR) if stdev > 0 else 0.0
+    sharpe = (
+        statistics.fmean(returns) / stdev * math.sqrt(len(closes) / years) if stdev > 0 else 0.0
+    )
     equity = peak = 1.0
     worst = 0.0
     for value in returns:
@@ -167,6 +167,9 @@ def main() -> None:
     )
 
     metrics = result.report.metrics
+    # Sessions per year come from the data, as in the engine: annualizing about 246
+    # Taiwan sessions with 365 overstates the benchmark Sharpe by a fifth.
+    years = (result.report.data_end - result.report.data_start).days / 365.25
     window_closes = [
         candle.close_price
         for candle in candles
@@ -191,7 +194,7 @@ def main() -> None:
                     # the result. An empty risk_events tuple is that proof.
                     "risk_events": str(len(result.report.risk_events)),
                 },
-                "buy_and_hold_gld": _buy_and_hold(window_closes),
+                "buy_and_hold_gld": _buy_and_hold(window_closes, years),
             },
             indent=2,
             sort_keys=True,
